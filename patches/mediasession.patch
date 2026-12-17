@@ -1,0 +1,80 @@
+diff --git a/entry/src/main/resources/rawfile/www/native/android/mediasession.js b/entry/src/main/resources/rawfile/www/native/android/mediasession.js
+index d5a167b..169346c 100644
+--- a/entry/src/main/resources/rawfile/www/native/android/mediasession.js
++++ b/entry/src/main/resources/rawfile/www/native/android/mediasession.js
+@@ -5,6 +5,10 @@ define(["./../../modules/emby-apiclient/events.js", "./../../modules/common/play
+   function MediaMetadata(obj) {
+     Object.assign(this, obj);
+   }
++  // Patch the existing API: navigator.mediaSession is read-only in modern WebViews.
++  var mediaSessionProto = navigator.mediaSession
++    ? Object.getPrototypeOf(navigator.mediaSession)
++    : MediaSession.prototype;
+   var lastUpdateTime = -Infinity;
+   var lastPaused;
+   var enableMediaSession = false;
+@@ -33,10 +37,32 @@ define(["./../../modules/emby-apiclient/events.js", "./../../modules/common/play
+     lastUpdateTime = now;
+     lastPaused = paused;
+   }
+-  MediaSession.prototype.setActionHandler = function (name, callback) {
++  mediaSessionProto.onRemoteEvent = function (event, data) {
++    var manager = _playbackmanager.default;
++    var player = manager.getCurrentPlayer();
++    if (!player || player.isLocalPlayer !== false) return;
++    switch (event) {
++      case 'play': return manager.unpause(player);
++      case 'pause': return manager.pause(player);
++      case 'playPause': return manager.playPause(player);
++      case 'stop': return manager.stop(player);
++      case 'nextTrack': return manager.nextTrack(player);
++      case 'previousTrack': return manager.previousTrack(player);
++      case 'seekForward': return manager.fastForward(player);
++      case 'seekBackward': return manager.rewind(player);
++      case 'seekTo':
++        if (typeof data !== 'number' || !Number.isFinite(data) || data < 0) return;
++        return manager.seek(data * 10000, player);
++      case 'setRepeatMode':
++        if (data !== 'RepeatNone' && data !== 'RepeatOne' && data !== 'RepeatAll') return;
++        return manager.setRepeatMode(data, player);
++    }
++  };
++  mediaSessionProto.setActionHandler = function (name, callback) {
+     _events.default.on(this, name, callback);
+   };
+-  Object.defineProperty(MediaSession.prototype, "metadata", {
++  Object.defineProperty(mediaSessionProto, "metadata", {
++    configurable: true,
+     get: function metadata() {
+       return this.mediaMetadata;
+     },
+@@ -53,16 +79,24 @@ define(["./../../modules/emby-apiclient/events.js", "./../../modules/common/play
+       this.mediaMetadata = value;
+     }
+   });
+-  navigator.mediaSession = new MediaSession();
+-  if (!window.MediaMetadata) {
+-    window.MediaMetadata = MediaMetadata;
++  if (!navigator.mediaSession) {
++    navigator.mediaSession = new MediaSession();
+   }
+-  _events.default.on(_playbackmanager.default, 'playerchange', function (e, newPlayer) {
++  // Preserve Emby's extra fields, which the built-in MediaMetadata discards.
++  window.MediaMetadata = MediaMetadata;
++  function updatePlayer(newPlayer) {
+     currentPlayer = newPlayer;
+     isLocalPlayer = !newPlayer || newPlayer.isLocalPlayer;
+-    enableMediaSession = !(isLocalPlayer && newPlayer && newPlayer.getPlaylist);
++    enableMediaSession = !!newPlayer && !(isLocalPlayer && newPlayer.getPlaylist);
++    lastUpdateTime = -Infinity;
++    lastPaused = undefined;
++    navigator.mediaSession.mediaMetadata = null;
+     MainActivity.setPlayback(isLocalPlayer, (newPlayer || {}).id);
++  }
++  _events.default.on(_playbackmanager.default, 'playerchange', function (e, newPlayer) {
++    updatePlayer(newPlayer);
+   });
++  updatePlayer(_playbackmanager.default.getCurrentPlayer());
+ 
+   // With the polyfill in place, now load the app's mediaSession handler
+   Emby.importModule('./modules/playback/mediasession.js');

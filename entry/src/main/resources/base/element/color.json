@@ -1,0 +1,16 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#000000"
+    },
+    {
+      "name": "system_bar_foreground_light",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "system_bar_foreground_dark",
+      "value": "#000000"
+    }
+  ]
+}

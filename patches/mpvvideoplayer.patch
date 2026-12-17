@@ -1,0 +1,23 @@
+diff --git a/entry/src/main/resources/rawfile/www/native/android/mpvvideoplayer.js b/entry/src/main/resources/rawfile/www/native/android/mpvvideoplayer.js
+index 476f7ee..3d4e75b 100644
+--- a/entry/src/main/resources/rawfile/www/native/android/mpvvideoplayer.js
++++ b/entry/src/main/resources/rawfile/www/native/android/mpvvideoplayer.js
+@@ -94,7 +94,8 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+       list.push('SetSubtitleAppearance');
+       if (MainActivity.isPictureInPictureSupported()) {
+         list.push('PictureInPicture');
+-        list.push('AutoPictureInPicture');
++        // AutoPictureInPicture hides the manual PiP button on touch devices.
++        // Native automatic PiP remains enabled independently of this UI capability.
+       }
+       return list;
+     }
+@@ -372,7 +373,7 @@
+     self.onEvent = function (name) {
+-      if (name === 'start-file') {
++      if (name === 'file-loaded') {
+         playerState.started = true;
+ 
+         // Native surface recreation resets its sizing while this player may remain active.
+         if (currentAspectRatio !== 'auto') {
+           self.setAspectRatio(currentAspectRatio);

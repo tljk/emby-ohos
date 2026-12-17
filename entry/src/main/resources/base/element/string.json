@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "$string:app_name"
+    },
+    {
+      "name": "permission_reason_internet",
+      "value": ""
+    },
+    {
+      "name": "permission_reason_get_network_info",
+      "value": ""
+    },
+    {
+      "name": "permission_reason_keep_background_running",
+      "value": ""
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+diff --git a/entry/src/main/resources/rawfile/www/native/android/mpvaudioplayer.js b/entry/src/main/resources/rawfile/www/native/android/mpvaudioplayer.js
+index 79732d8..8290cd5 100644
+--- a/entry/src/main/resources/rawfile/www/native/android/mpvaudioplayer.js
++++ b/entry/src/main/resources/rawfile/www/native/android/mpvaudioplayer.js
+@@ -21,7 +21,59 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+     var currentPlayReject;
+     var stopResolve;
+     var destroyResolve;
++    var audioReport;
++    var audioReportClient;
++    var audioReportTimer;
++    var reportQueue = Promise.resolve();
++    function sendAudioReport(method, eventName) {
++      if (!audioReport) return;
++      var report = Object.assign({}, audioReport);
++      var client = audioReportClient;
++      if (eventName) report.EventName = eventName;
++      reportQueue = reportQueue.then(function () {
++        return client[method](report);
++      }).catch(function (error) {
++        console.error('Audio playback report failed', error);
++      });
++    }
++    function reportAudioProgress(eventName) {
++      if (!audioReport) return;
++      audioReport.IsPaused = self.paused();
++      sendAudioReport('reportPlaybackProgress', eventName);
++    }
++    function stopAudioReporting() {
++      clearInterval(audioReportTimer);
++      audioReportTimer = null;
++      sendAudioReport('reportPlaybackStopped');
++      audioReport = null;
++      audioReportClient = null;
++    }
++    function startAudioReporting() {
++      stopAudioReporting();
++      var item = self.currentItem();
++      var source = self.currentMediaSource();
++      if (!item || !source) return;
++      audioReportClient = _connectionmanager.default.getApiClient(item);
++      if (!audioReportClient) return;
++      audioReport = {
++        ItemId: item.Id,
++        MediaSourceId: source.Id,
++        PlaySessionId: self.playSessionId(),
++        PositionTicks: Math.round(Math.max(0, self.playerState.currentTime || 0) * 10000),
++        IsPaused: self.paused(),
++        IsMuted: self.playerState.muted || false,
++        VolumeLevel: self.playerState.volume == null ? 100 : self.playerState.volume,
++        CanSeek: self.seekable()
++      };
++      sendAudioReport('reportPlaybackStart');
++      audioReportTimer = setInterval(function () {
++        reportAudioProgress('timeupdate');
++      }, 10000);
++    }
+     function onTimeUpdate() {
++      if (audioReport && self.playerState.currentTime != null) {
++        audioReport.PositionTicks = Math.round(Math.max(0, self.playerState.currentTime) * 10000);
++      }
+       _events.default.trigger(self, 'timeupdate');
+     }
+ 
+@@ -30,9 +82,11 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+     //}
+ 
+     function onUnpause() {
++      reportAudioProgress('unpause');
+       _events.default.trigger(self, 'unpause');
+     }
+     function onPause() {
++      reportAudioProgress('pause');
+       _events.default.trigger(self, 'pause');
+     }
+     function onRateChange() {
+@@ -54,6 +108,7 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+       _events.default.trigger(self, 'sleeptimerfired');
+     }
+     function onError() {
++      stopAudioReporting();
+       var reject = currentPlayReject;
+       if (reject) {
+         self.playerState.started = null;
+@@ -70,6 +125,7 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+       }
+     }
+     function onEnded() {
++      stopAudioReporting();
+       var state = self.playerState;
+       var resolve = stopResolve;
+       var item = self.currentItem();
+@@ -369,6 +425,7 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+       return true;
+     };
+     function onPlayerDestroy() {
++      stopAudioReporting();
+       brightnessValue = 100;
+       self.playerState = {};
+       currentPlayReject = null;
+@@ -418,17 +475,22 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+     }
+     self.onEvent = function (name) {
+       if (name === 'start-file') {
++        stopAudioReporting();
+-        onItemStarted();
+       }
+-      //else if (name === 'file-loaded') {
+-      //}
++      else if (name === 'file-loaded') {
++        onItemStarted();
++        startAudioReporting();
++      }
+       else if (name === 'end-file') {
+         onEnded();
+       } else if (name === 'ended') {
+         onEnded();
+       } else if (name === 'error') {
+         onError();
++      } else if (name === 'playback-restart') {
++        reportAudioProgress('seek');
+       } else if (name === 'seeked') {
++        reportAudioProgress('seek');
+         _events.default.trigger(self, 'seeked');
+       } else if (name === 'shutdown') {
+         onShutdown();
+@@ -458,6 +520,12 @@ define(["exports", "./../../modules/emby-apiclient/events.js", "./../../modules/
+       } else if (name === 'time-pos') {
+         self.playerState.currentTime = value;
+         onTimeUpdate();
++      } else if (name === 'volume' || name === 'mute') {
++        self.playerState[name === 'mute' ? 'muted' : 'volume'] = value;
++        if (audioReport) {
++          audioReport[name === 'mute' ? 'IsMuted' : 'VolumeLevel'] = value;
++          reportAudioProgress('volumechange');
++        }
+       } else if (name === 'duration') {
+         self.playerState.duration = value;
+       } else if (name === 'playlist-pos') {
