@@ -1,3 +1,7 @@
+# Emby for OpenHarmony
+
+Native OpenHarmony wrapper for Emby UI.
+
 ## Features
 
 | Feature | Status |
