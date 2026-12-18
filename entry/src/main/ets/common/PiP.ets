@@ -66,6 +66,7 @@ export class PiPController implements EventObserver {
     switch (property) {
       case "pause":
         if (typeof value !== "boolean") return
+        this.pip?.setAutoStartEnabled(!(value as boolean))
         this.pip?.updatePiPControlStatus(PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE, value ? 0 : 1)
         break
       default:
@@ -94,7 +95,6 @@ export class PiPController implements EventObserver {
         contentWidth: this.contentWidth,
         contentHeight: this.contentHeight,
       }).then((pipController: PiPWindow.PiPController) => {
-        pipController.setAutoStartEnabled(true)
         pipController.on("stateChange", (state: PiPWindow.PiPState, reason: string) => {
           this.onStateChange(state, reason)
         })
