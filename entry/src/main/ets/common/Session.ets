@@ -2,8 +2,7 @@ import { avSession } from "@kit.AVSessionKit"
 import { webview } from "@kit.ArkWeb"
 import { audio } from "@kit.AudioKit"
 import { window } from "@kit.ArkUI"
-import { common, wantAgent, WantAgent, ApplicationStateChangeCallback } from "@kit.AbilityKit"
-import { backgroundTaskManager } from "@kit.BackgroundTasksKit"
+import { common, ApplicationStateChangeCallback } from "@kit.AbilityKit"
 import { EventObserver, PlaylistMode } from "@mpv-ohos/mpv-arkts"
 import { PlayerController } from "./Player"
 import { preferenceManager } from "./Preference"
@@ -14,7 +13,6 @@ export class SessionController implements EventObserver {
   private session: avSession.AVSession | undefined = undefined
   private metadata: avSession.AVMetadata = { assetId: "" }
   private avState: avSession.AVPlaybackState = { state: 0 }
-  private backgroundActive: boolean = false
   private screenActive: boolean = true
   private paused: boolean = false
   private caching: boolean = false
@@ -65,12 +63,10 @@ export class SessionController implements EventObserver {
   private updatePlaybackState(): void {
     if (!this.paused && !this.caching) {
       this.avState.state = avSession.PlaybackState.PLAYBACK_STATE_PLAY
-      this.setBackgroundActive(true)
     } else if (this.caching) {
       this.avState.state = avSession.PlaybackState.PLAYBACK_STATE_BUFFERING
     } else {
       this.avState.state = avSession.PlaybackState.PLAYBACK_STATE_PAUSE
-      this.setBackgroundActive(false)
     }
   }
 
@@ -102,38 +98,6 @@ export class SessionController implements EventObserver {
       this.playNextRegistered = true
       session.on("playNext", () => {
         this.playerController.next()
-      })
-    }
-  }
-
-  private setBackgroundActive(active: boolean): Promise<void> {
-    if (active === this.backgroundActive) return Promise.resolve()
-    if (active) {
-      return wantAgent
-        .getWantAgent({
-          wants: [
-            {
-              bundleName: this.context.applicationInfo.name,
-              abilityName: "EntryAbility",
-            },
-          ],
-          operationType: wantAgent.OperationType.START_ABILITY,
-          requestCode: 0,
-        })
-        .then((agent: WantAgent): Promise<void> => {
-          return backgroundTaskManager
-            .startBackgroundRunning(
-              this.context,
-              backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK,
-              agent,
-            )
-            .then(() => {
-              this.backgroundActive = true
-            })
-        })
-    } else {
-      return backgroundTaskManager.stopBackgroundRunning(this.context).then(() => {
-        this.backgroundActive = false
       })
     }
   }
@@ -396,7 +360,6 @@ export class SessionController implements EventObserver {
     this.playerController.removeEventObserver(this)
     preferenceManager.onBackgroundVideoChange()
     windowManager.setWindowKeepScreenOn(false)
-    if (this.backgroundActive) this.setBackgroundActive(false)
     if (this.applicationStateRegistered)
       this.context
         .getApplicationContext()
@@ -420,7 +383,6 @@ export class SessionController implements EventObserver {
       this.avState = { state: 0 }
       this.paused = false
       this.caching = false
-      this.backgroundActive = false
       this.screenActive = true
       this.playPreviousRegistered = false
       this.playNextRegistered = false

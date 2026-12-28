@@ -9,6 +9,8 @@ import {
 } from "@mpv-ohos/mpv-arkts"
 import { webview } from "@kit.ArkWeb"
 import { avSession } from "@kit.AVSessionKit"
+import { backgroundTaskManager } from "@kit.BackgroundTasksKit"
+import { common, wantAgent, WantAgent } from "@kit.AbilityKit"
 import { windowManager } from "../common/Window"
 import { preferenceManager } from "../common/Preference"
 import { PlayerController, ScaleMode } from "../common/Player"
@@ -104,7 +106,10 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
   ]
   private embedId: string = ""
   private fileActive: boolean = false
+  private lastPositionUpdateMs: number = 0
+  private lastCacheUpdateMs: number = 0
   private isChangingStream: boolean = false
+  private backgroundActive: boolean = false
   private timer: number | undefined = undefined
   private timerMode: "AfterItem" | "AtTime" | "None" = "None"
   private playlistIdMap = new Map<number, string>()
@@ -131,6 +136,10 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
     preferenceManager.set("volume", level)
   }
 
+  private get context(): common.UIAbilityContext {
+    return AppStorage.get<common.UIAbilityContext>("context")!
+  }
+
   private get webviewController(): webview.WebviewController {
     return AppStorage.get<webview.WebviewController>("webview")!
   }
@@ -149,6 +158,38 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
 
   private get sessionController(): SessionController {
     return AppStorage.get<SessionController>("session")!
+  }
+
+  private setBackgroundActive(active: boolean): Promise<void> {
+    if (active === this.backgroundActive) return Promise.resolve()
+    if (active) {
+      return wantAgent
+        .getWantAgent({
+          wants: [
+            {
+              bundleName: this.context.applicationInfo.name,
+              abilityName: "EntryAbility",
+            },
+          ],
+          operationType: wantAgent.OperationType.START_ABILITY,
+          requestCode: 0,
+        })
+        .then((agent: WantAgent): Promise<void> => {
+          return backgroundTaskManager
+            .startBackgroundRunning(
+              this.context,
+              backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK,
+              agent,
+            )
+            .then(() => {
+              this.backgroundActive = true
+            })
+        })
+    } else {
+      return backgroundTaskManager.stopBackgroundRunning(this.context).then(() => {
+        this.backgroundActive = false
+      })
+    }
   }
 
   private setSubtitleAppearance(settings: SubtitleAppearance): void {
@@ -277,6 +318,7 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
   }
 
   private prepareAudio(): void {
+    this.setBackgroundActive(true)
     this.sessionController.create(this.targetPlayerName === "VlcAudioPlayer" ? "audio" : "video")
     this.playerController.addEventObserver(this)
     this.playerController.create()
@@ -284,6 +326,7 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
   }
 
   private cleanupAudio(): void {
+    this.setBackgroundActive(false)
     this.sessionController.destroy()
     this.playerController.removeEventObserver(this)
     this.playerController.destroy()
@@ -377,7 +420,13 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
   onEvent(id: number, name: string): void {
     switch (name) {
       case "start-file":
+        this.lastPositionUpdateMs = 0
+        this.lastCacheUpdateMs = 0
         this.fileActive = true
+        break
+      case "playback-restart":
+        this.lastPositionUpdateMs = 0
+        this.lastCacheUpdateMs = 0
         break
       case "file-loaded":
         this.isChangingStream = false
@@ -406,6 +455,8 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
         this.playerController.play()
         break
       case "end-file":
+        this.lastPositionUpdateMs = 0
+        this.lastCacheUpdateMs = 0
         this.fileActive = false
         if (this.isChangingStream) {
           this.isChangingStream = false
@@ -460,6 +511,9 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
       case "time-pos/full":
         overrideName = "time-pos"
         if (typeof value === "number") {
+          const now = Date.now()
+          if (now - this.lastPositionUpdateMs < 250) return
+          this.lastPositionUpdateMs = now
           overrideValue = value * 1000
         } else {
           overrideValue = null
@@ -490,8 +544,11 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
         break
       case "demuxer-cache-time":
         if (typeof value === "number") {
+          const now = Date.now()
+          if (now - this.lastCacheUpdateMs < 500) return
           const position = this.playerController.getTimePosition()
           if (position < value) {
+            this.lastCacheUpdateMs = now
             this.emitCacheUpdate(position * 1000, value * 1000)
           }
         } else {
@@ -528,6 +585,7 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
       return false
     this.fileActive = false
     this.isChangingStream = false
+    this.backgroundActive = false
     this.playlistIdMap.clear()
     this.tracklistIdMap.clear()
     if (this.timer) {
