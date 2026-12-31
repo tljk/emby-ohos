@@ -702,13 +702,17 @@ export class OhosVlcPlayer implements IVlcPlayer, EventObserver {
         index === undefined ? undefined : index + i,
       )
       this.playlistIdMap.set(playlistId, item.PlaylistItemId)
+      this.playlistItems.push(item)
     }
     this.onEvent(0, "playlist-changed")
   }
 
   removePlaylistItem(index: number): void {
     const playlistId = this.playerController.removePlaylistItem(index)
+    const itemId = this.playlistIdMap.get(playlistId)
     this.playlistIdMap.delete(playlistId)
+    const itemIndex = this.playlistItems.findIndex((entry) => entry.PlaylistItemId === itemId)
+    if (itemIndex >= 0) this.playlistItems.splice(itemIndex, 1)
     this.onEvent(0, "playlist-changed")
   }
 

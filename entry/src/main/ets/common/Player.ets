@@ -40,7 +40,7 @@ export class PlayerController extends XComponentController implements LogObserve
     ["vo", "gpu-next"],
     ["gpu-context", "ohos"],
     ["opengl-es", "yes"],
-    ["egl-output-format", "rgba8"],
+    ["egl-output-format", "rgb10_a2"],
     ["hwdec", "ohcodec"],
     ["hwdec-software-fallback", "yes"],
     ["volume", "100"],
@@ -187,7 +187,7 @@ export class PlayerController extends XComponentController implements LogObserve
       playlistIds.push(this.loadMedia(item))
     })
     this.setShuffle(shuffle)
-    this.mpv!.setProperty("playlist-pos", playlist.index ?? 0)
+    this.mpv!.command(["playlist-play-index", (playlist.index ?? 0).toString()])
     return playlistIds
   }
 
